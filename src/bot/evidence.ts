@@ -11,7 +11,8 @@ import { PLAYBOOKS, type PlaybookId } from './playbooks';
  * its own finished trades (real and shadow, counted BEFORE charges, because the charges of a future
  * trade depend on its own size) plus its past test on days it was never tuned on, counted cautiously.
  * Only "trial" and "proven" kinds trade with money (bot/policy.ts). Pure: no storage, no network.
- * App v1.24 (looser rules): kinds not proven yet ("watch") trade too, at a small learning size, and a kind
+ * App v1.24 (looser rules): kinds not proven yet ("watch") trade too, at a small learning size (app v1.26: only
+ * when learning with money is switched on; by default they are shadow trades), and a kind
  * becomes "trial" after 10 results (was 20) and "proven" after 20 (was 30).
  */
 
@@ -172,8 +173,9 @@ export function evaluate(id: PlaybookId, samples: readonly Sample[] | undefined,
   if (state !== 'watch' && cap) return done('watch', cap);
   if (state === 'proven') return done('proven', `Proven: safe estimate ${fmt(safeR!)} per trade before charges, from ${from}.`);
   if (state === 'trial') return done('trial', `Trial (small size): safe estimate ${fmt(safeR!)} per trade before charges, from ${from}. Normal size after ${EVIDENCE.provenMinN} trades at ${fmt(EVIDENCE.provenMinSafeR)} or better.`);
-  if (safeR === null) return done('watch', `No results yet: it trades at the small learning size (at most 2 such trades at once) until it shows an edge — trial size after ${EVIDENCE.trialMinN} results at ${fmt(0)} or better.`);
-  return done('watch', `Not proven yet: safe estimate ${fmt(safeR)} per trade before charges, from ${from}. It trades at the small learning size until it reaches ${fmt(0)} with ${EVIDENCE.trialMinN} trades.`);
+  // app v1.26: kinds not proven yet get no money (shadow trades build their record; bot/policy.ts LEARNING_WITH_MONEY)
+  if (safeR === null) return done('watch', `No results yet: followed as shadow trades (no money) until it shows an edge — trial size after ${EVIDENCE.trialMinN} results at ${fmt(0)} or better.`);
+  return done('watch', `Not proven yet: safe estimate ${fmt(safeR)} per trade before charges, from ${from}. Followed as shadow trades (no money) until it reaches ${fmt(0)} with ${EVIDENCE.trialMinN} trades.`);
 }
 
 /** Every playbook's state (in the fixed playbook order). */

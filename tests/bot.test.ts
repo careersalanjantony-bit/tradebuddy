@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { calibrate, chanceFor, emaSeries, historyPairs, indicatorsOf, rsiSeries, shortSellList, shortSetupAt } from '../src/advisor/shortSell';
 import { features, learnFrom, newBrain, predict, strategyFocus, topLessons, type IdeaContext } from '../src/bot/brain';
-import { BOT_START, decide, MAX_CHARGES_R, MAX_LEARNING_OPEN, MAX_OPEN_RISK, MIN_POSITION, minPositionFor, RISK_SHARE, riskShareFor, scoreIdea, trailStop, type Book, type Idea } from '../src/bot/policy';
+import { BOT_START, decide, LEARNING_WITH_MONEY, MAX_CHARGES_R, MAX_LEARNING_OPEN, MAX_OPEN_RISK, MIN_POSITION, minPositionFor, RISK_SHARE, riskShareFor, scoreIdea, trailStop, type Book, type Idea } from '../src/bot/policy';
 import { drawdownFactor, drawdownOf, protectRules } from '../src/bot/protect';
 import { estimateCharges } from '../src/wallet/wallet';
 import { allIn, decideCtx, ev } from './botHelpers';
@@ -94,8 +94,8 @@ describe('auto-trader decisions and size (evidence first, app v1.23; looser rule
     expect(minPositionFor(0.01, value)).toBe(MIN_POSITION);
   });
 
-  it('on ₹1 lakh (the owner\'s amount) a Rising now quick trade of a kind not proven yet is now taken, at the learning size', () => {
-    const lakh = decide(newBrain(), [quick('Q')], book({ equity: 100_000, free: 100_000 }), decideCtx({ evidence: allIn('watch', -0.1) }));
+  it('on ₹1 lakh (the owner\'s amount) a Rising now quick trade of a kind not proven yet is taken at the learning size when learning with money is on (app v1.24)', () => {
+    const lakh = decide(newBrain(), [quick('Q')], book({ equity: 100_000, free: 100_000 }), decideCtx({ learnWithMoney: true, evidence: allIn('watch', -0.1) }));
     expect(lakh.decisions).toHaveLength(1);
     const d = lakh.decisions[0]!;
     expect(d.state).toBe('watch');
@@ -137,9 +137,9 @@ describe('auto-trader decisions and size (evidence first, app v1.23; looser rule
     expect(rising.decisions.map((d) => d.idea.key)).toEqual(['A']);
   });
 
-  it('kinds not proven yet trade at the learning size; paused kinds are shadow trades; off ones do nothing (app v1.24)', () => {
+  it('kinds not proven yet trade at the learning size; paused kinds are shadow trades; off ones do nothing (app v1.24, when learning with money is on)', () => {
     const evidence = { ...allIn('proven'), 'day-buy': ev('day-buy', 'watch', -0.1), 'rise-strong': ev('rise-strong', 'paused', -0.3), breakout: ev('breakout', 'off') };
-    const plan = decide(newBrain(), [idea('A'), quick('B'), idea('C', { strategy: 'breakout', playbook: 'breakout' })], book(), decideCtx({ evidence }));
+    const plan = decide(newBrain(), [idea('A'), quick('B'), idea('C', { strategy: 'breakout', playbook: 'breakout' })], book(), decideCtx({ learnWithMoney: true, evidence }));
     expect(plan.decisions.map((d) => d.idea.key)).toEqual(['A']);
     const a = plan.decisions[0]!;
     expect(a.state).toBe('watch');
@@ -148,31 +148,31 @@ describe('auto-trader decisions and size (evidence first, app v1.23; looser rule
     expect(plan.shadow.map((x) => x.idea.key)).toEqual(['B']);
     expect(plan.shadow[0]!.why).toBe('paused (test)');
     // a kind with no record at all (missing from the evidence) is "not proven yet" too
-    const fresh = decide(newBrain(), [idea('A')], book(), decideCtx({ evidence: {} }));
+    const fresh = decide(newBrain(), [idea('A')], book(), decideCtx({ learnWithMoney: true, evidence: {} }));
     expect(fresh.decisions.map((d) => d.state)).toEqual(['watch']);
     // two losing trades today: that kind is followed without money for the rest of the day
-    const braked = decide(newBrain(), [idea('A')], book(), decideCtx({ braked: new Set(['day-buy']) }));
+    const braked = decide(newBrain(), [idea('A')], book(), decideCtx({ learnWithMoney: true, braked: new Set(['day-buy']) }));
     expect(braked.decisions).toHaveLength(0);
     expect(braked.shadow[0]!.why).toBe('two losing trades today');
-    const brakedLearning = decide(newBrain(), [idea('A')], book(), decideCtx({ evidence, braked: new Set(['day-buy']) }));
+    const brakedLearning = decide(newBrain(), [idea('A')], book(), decideCtx({ learnWithMoney: true, evidence, braked: new Set(['day-buy']) }));
     expect(brakedLearning.decisions).toHaveLength(0);
     expect(brakedLearning.shadow[0]!.why).toBe('two losing trades today');
   });
 
-  it(`at most ${MAX_LEARNING_OPEN} learning trades open; proven and trial kinds go first; the rest still build a record as shadow trades`, () => {
+  it(`at most ${MAX_LEARNING_OPEN} learning trades open; proven and trial kinds go first; the rest still build a record as shadow trades (learning with money on)`, () => {
     const evidence = { ...allIn('watch', -0.1), breakout: ev('breakout', 'proven') };
     const ideas = [idea('A'), idea('B'), idea('C'), idea('P', { strategy: 'breakout', playbook: 'breakout' })];
-    const plan = decide(newBrain(), ideas, book(), decideCtx({ evidence }));
+    const plan = decide(newBrain(), ideas, book(), decideCtx({ learnWithMoney: true, evidence }));
     expect(plan.decisions.map((d) => d.idea.key)).toEqual(['P', 'A', 'B'].slice(0, 1 + MAX_LEARNING_OPEN));
     expect(plan.decisions[0]!.state).toBe('proven');
     expect(plan.shadow.map((x) => x.idea.key)).toEqual(['C']);
     // already two learning trades open: none more, all of them shadow trades, and it says why
-    const full = decide(newBrain(), [idea('A'), idea('B')], book({ learningOpen: MAX_LEARNING_OPEN }), decideCtx({ evidence }));
+    const full = decide(newBrain(), [idea('A'), idea('B')], book({ learningOpen: MAX_LEARNING_OPEN }), decideCtx({ learnWithMoney: true, evidence }));
     expect(full.decisions).toHaveLength(0);
     expect(full.shadow.map((x) => x.idea.key).sort()).toEqual(['A', 'B']);
     expect(full.note).toMatch(/2 ideas of kinds not proven yet: already 2 learning trades open/);
     // a learning idea whose charges are too high is not opened, but followed as a shadow trade
-    const costly = decide(newBrain(), [quick('Q')], book({ equity: 25_000, free: 25_000 }), decideCtx({ evidence }));
+    const costly = decide(newBrain(), [quick('Q')], book({ equity: 25_000, free: 25_000 }), decideCtx({ learnWithMoney: true, evidence }));
     expect(costly.decisions).toHaveLength(0);
     expect(costly.shadow.map((x) => x.idea.key)).toEqual(['Q']);
     expect(costly.note).toMatch(/charges would be more than half the risk/);
@@ -180,19 +180,34 @@ describe('auto-trader decisions and size (evidence first, app v1.23; looser rule
 
   it('the safety nets stay: the daily loss limit, the drawdown stop and the 2 % open risk stop learning trades too', () => {
     const evidence = allIn('watch', -0.1);
-    const halted = decide(newBrain(), [idea('A')], book({ halted: 'loss' }), decideCtx({ evidence }));
+    const halted = decide(newBrain(), [idea('A')], book({ halted: 'loss' }), decideCtx({ learnWithMoney: true, evidence }));
     expect(halted.decisions).toHaveLength(0);
     expect(halted.note).toMatch(/daily loss limit/);
     expect(halted.shadow.map((x) => x.idea.key)).toEqual(['A']); // its record still grows
-    const stopped = decide(newBrain(), [idea('A')], book({ ddFactor: 0, ddText: 'Stopped: test' }), decideCtx({ evidence }));
+    const stopped = decide(newBrain(), [idea('A')], book({ ddFactor: 0, ddText: 'Stopped: test' }), decideCtx({ learnWithMoney: true, evidence }));
     expect(stopped.decisions).toHaveLength(0);
     expect(stopped.note).toBe('Stopped: test');
-    const hot = decide(newBrain(), [idea('A')], book({ openRisk: BOT_START * MAX_OPEN_RISK }), decideCtx({ evidence }));
+    const hot = decide(newBrain(), [idea('A')], book({ openRisk: BOT_START * MAX_OPEN_RISK }), decideCtx({ learnWithMoney: true, evidence }));
     expect(hot.decisions).toHaveLength(0);
     expect(hot.note).toMatch(/already risk 2% of the money/);
     // news against the stock still skips it
-    const news = decide(newBrain(), [idea('A', { ctx: ctx({ strategy: 'day-buy', riskPct: 10, news: -1 }) })], book(), decideCtx({ evidence }));
+    const news = decide(newBrain(), [idea('A', { ctx: ctx({ strategy: 'day-buy', riskPct: 10, news: -1 }) })], book(), decideCtx({ learnWithMoney: true, evidence }));
     expect(news.decisions).toHaveLength(0);
+  });
+
+  it('app v1.26 (the default): kinds not proven yet get NO money — shadow trades only, and it says why; trial and proven kinds trade as before', () => {
+    const evidence = { ...allIn('watch', -0.1), breakout: ev('breakout', 'proven') };
+    const plan = decide(newBrain(), [idea('A'), idea('B'), idea('P', { strategy: 'breakout', playbook: 'breakout' })], book(), decideCtx({ evidence }));
+    expect(plan.decisions.map((d) => d.idea.key)).toEqual(['P']);
+    expect(plan.decisions[0]!.state).toBe('proven');
+    expect(plan.shadow.map((x) => x.idea.key).sort()).toEqual(['A', 'B']);
+    const none = decide(newBrain(), [idea('A'), quick('Q')], book({ equity: 100_000, free: 100_000 }), decideCtx({ evidence: allIn('watch', -0.1) }));
+    expect(none.decisions).toHaveLength(0);
+    expect(none.shadow.map((x) => x.idea.key).sort()).toEqual(['A', 'Q']);
+    expect(none.note).toMatch(/2 ideas of kinds not proven yet \(followed as shadow trades, no money, until a kind shows an edge after charges\)/);
+    // a kind with no record at all is "not proven yet" too
+    expect(decide(newBrain(), [idea('A')], book(), decideCtx({ evidence: {} })).decisions).toHaveLength(0);
+    expect(LEARNING_WITH_MONEY).toBe(false);
   });
 
   it('one idea per stock: the kind with the better state wins', () => {

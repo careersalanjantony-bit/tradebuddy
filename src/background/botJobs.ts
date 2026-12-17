@@ -119,6 +119,8 @@ export interface BotLogEntry {
 export interface BotState {
   v: 1;
   enabled: boolean;
+  /** app v1.26: kinds not proven yet trade at the 1.24 learning size (undefined = policy default: no) */
+  learnWithMoney?: boolean;
   createdAt: number;
   wallet: WalletState;
   brain: Brain;
@@ -893,7 +895,7 @@ export function samplesFromTrades(bot: BotState): SampleBook {
   return book;
 }
 
-const INTRADAY_UNPROVEN = 'The Intraday scanner’s own record is not proven yet (20 finished BUY alerts, more wins than losses, money made after charges): it trades at the small learning size until it is.';
+const INTRADAY_UNPROVEN = 'The Intraday scanner’s own record is not proven yet (20 finished BUY alerts, more wins than losses, money made after charges): shadow trades only (no money) until it is.';
 
 /** Each kind of trade's state, from its samples, the stored past tests and what is remembered (off, paused). */
 export async function withEvidence(bot: BotState, now: number): Promise<BotState> {
@@ -1072,7 +1074,7 @@ async function runBotNow(now: number, force: boolean): Promise<BotState | null> 
       bot.brain,
       ideas,
       { equity: sum.total, free: sum.free, openKeys: openTrades.map((t) => t.key), openCount: openTrades.length, newToday: bot.day.opened, todayPnl: sum.todayPnl, t: ctx.t, rules, halted: bot.guard?.date === ctx.today ? bot.guard.halted : null, swingValue, openRisk: openRiskOf(openTrades), industries, ddFactor, ddText, learningOpen: openTrades.filter((t) => t.state === 'watch').length, lostToday: lostToday(bot.trades, ctx.today) },
-      { evidence: evidenceMap(bot.evidence), market, braked: brakedToday(bot.trades, ctx.today), industryOf, charges: (product, qty, price) => estimateCharges(product, qty, price) },
+      { evidence: evidenceMap(bot.evidence), market, braked: brakedToday(bot.trades, ctx.today), industryOf, charges: (product, qty, price) => estimateCharges(product, qty, price), ...(bot.learnWithMoney !== undefined ? { learnWithMoney: bot.learnWithMoney } : {}) },
     );
     for (const d of plan.decisions) {
       const i = d.idea;

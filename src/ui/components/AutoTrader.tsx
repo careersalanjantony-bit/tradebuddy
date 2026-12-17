@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { STRATEGIES, STRATEGY_LABEL, topLessons } from '../../bot/brain';
 import type { PlaybookEvidence, PlaybookState } from '../../bot/evidence';
 import { PLAYBOOK_LABEL, playbookOf, type PlaybookId } from '../../bot/playbooks';
-import { AGAINST_MARKET_SIZE, BOT_START, MAX_CHARGES_R, MAX_LEARNING_OPEN, MAX_OPEN_RISK, MAX_PER_INDUSTRY, MIN_EDGE_R, minPositionFor, RISK_SHARE, SWING_MAX_DAYS } from '../../bot/policy';
+import { AGAINST_MARKET_SIZE, BOT_START, MAX_CHARGES_R, MAX_OPEN_RISK, MAX_PER_INDUSTRY, MIN_EDGE_R, minPositionFor, RISK_SHARE, SWING_MAX_DAYS } from '../../bot/policy';
 import { EVIDENCE } from '../../bot/evidence';
 import { DRAWDOWN, PROTECT_CHOICES, keepLevel, maxOpenFor, maxPositionFor, protectRules, type ProtectRules } from '../../bot/protect';
 import { copySteps } from '../../bot/copy';
@@ -275,10 +275,10 @@ export function AutoTraderView() {
             </li>
             <li>From 9:30 am, every minute, it also looks at today's day-trade buy signals, Rising now, the top picks, the "Falling now" sell-first ideas, breakouts and the Intraday scanner's BUY. A stock that already lost money today gets no second try that day.</li>
             <li>
-              Each kind of trade is judged on its own results: its finished trades, counted before charges, and its past test on days it never saw, counted cautiously (a safe estimate). <b>Proven</b> kinds ({EVIDENCE.provenMinN} trades, safe estimate +{EVIDENCE.provenMinSafeR.toFixed(2)} R or better) and <b>trial</b> kinds ({EVIDENCE.trialMinN} trades, safe estimate 0 R or better) use their normal sizes; kinds <b>not proven yet</b> trade at a small learning size (at most {MAX_LEARNING_OPEN} such trades at once) so they build a record. A kind whose newest 20 trades average below −0.05 R is paused — followed as shadow trades, no money — until they reach +0.10 R. You can switch any kind off.
+              Each kind of trade is judged on its own results: its finished trades, counted before charges, and its past test on days it never saw, counted cautiously (a safe estimate). <b>Proven</b> kinds ({EVIDENCE.provenMinN} trades, safe estimate +{EVIDENCE.provenMinSafeR.toFixed(2)} R or better) and <b>trial</b> kinds ({EVIDENCE.trialMinN} trades, safe estimate 0 R or better) use their normal sizes; kinds <b>not proven yet</b> get no money (app 1.26) — they are followed as shadow trades until they show an edge after charges. Their learning-size trades lost money live, and a test on three years of real prices found no rule here that wins after Upstox's charges. A kind whose newest 20 trades average below −0.05 R is paused — followed as shadow trades, no money — until they reach +0.10 R. You can switch any kind off.
             </li>
             <li>
-              Size: {RISK_SHARE.proven * 100}% of its money at risk on a proven kind, {RISK_SHARE.trial * 100}% on a trial kind, {RISK_SHARE.learning * 100}% on a kind not proven yet — never more than half the daily loss limit. All open trades together risk at most {MAX_OPEN_RISK * 100}%, at most {MAX_PER_INDUSTRY} open trades per industry. A trade is skipped when Upstox's charges for its size would be more than {MAX_CHARGES_R * 100}% of its risk, or (trial and proven kinds) when its kind's safe estimate minus those charges is below {MIN_EDGE_R} R.
+              Size: {RISK_SHARE.proven * 100}% of its money at risk on a proven kind, {RISK_SHARE.trial * 100}% on a trial kind, nothing on a kind not proven yet — never more than half the daily loss limit. All open trades together risk at most {MAX_OPEN_RISK * 100}%, at most {MAX_PER_INDUSTRY} open trades per industry. A trade is skipped when Upstox's charges for its size would be more than {MAX_CHARGES_R * 100}% of its risk, or (trial and proven kinds) when its kind's safe estimate minus those charges is below {MIN_EDGE_R} R.
             </li>
             <li>With the market's direction: no new buys while the market is falling, no new sell-first trades while it is rising — the same rules as the alerts. Only trial and proven kinds may go against it, at {AGAINST_MARKET_SIZE * 100}% of their size.</li>
             <li>
@@ -323,7 +323,7 @@ export function AutoTraderView() {
   );
 }
 
-const STATE_TEXT: Record<PlaybookState, string> = { proven: 'Proven', trial: 'Trial (small size)', watch: 'Not proven yet · learning size', paused: 'Paused', off: 'Off' };
+const STATE_TEXT: Record<PlaybookState, string> = { proven: 'Proven', trial: 'Trial (small size)', watch: 'Not proven yet · no money', paused: 'Paused', off: 'Off' };
 const STATE_CLASS: Record<PlaybookState, string> = { proven: 'more', trial: 'less', watch: '', paused: 'paused', off: '' };
 const rText = (x: number | null) => (x === null ? '—' : `${x >= 0 ? '+' : '−'}${Math.abs(x).toFixed(2)} R`);
 
@@ -333,7 +333,7 @@ function kindLine(e: PlaybookEvidence): string {
   return 'No results yet';
 }
 
-/** app v1.23: each kind of trade with its state (app v1.24: kinds not proven yet trade at a learning size). */
+/** app v1.23: each kind of trade with its state (app v1.26: kinds not proven yet get no money — shadow trades). */
 function KindsCard({ bot, total, ctl }: { bot: BotState | null | undefined; total: number; ctl: BotControls }) {
   const [busy, setBusy] = useState<PlaybookId | null>(null);
   const list = bot?.evidence?.list ?? null;
@@ -351,7 +351,7 @@ function KindsCard({ bot, total, ctl }: { bot: BotState | null | undefined; tota
     <section class="card" data-testid="bot-kinds">
       <h2>Kinds of trade</h2>
       <p class="tiny muted">
-        Each kind is judged on its own results — its finished trades and its past test on days it never saw, counted cautiously. <b>Proven</b> kinds risk {RISK_SHARE.proven * 100}% of the money a trade, <b>trial</b> kinds {RISK_SHARE.trial * 100}%, kinds <b>not proven yet</b> {RISK_SHARE.learning * 100}% (learning size, at most {MAX_LEARNING_OPEN} at once). Paused kinds are followed as shadow trades (no money, no alerts) until they recover.
+        Each kind is judged on its own results — its finished trades and its past test on days it never saw, counted cautiously. <b>Proven</b> kinds risk {RISK_SHARE.proven * 100}% of the money a trade, <b>trial</b> kinds {RISK_SHARE.trial * 100}%. Kinds <b>not proven yet</b> and paused kinds are followed as shadow trades (no money, no alerts) until they show an edge after charges (app 1.26).
       </p>
       {!list ? (
         <p class="small muted">It rates its kinds of trade at its next run{ctl.cloud ? ' (if this stays empty, your server still runs an older version)' : ''}.</p>

@@ -672,7 +672,7 @@ const miniText = ((await page.textContent('[data-testid="bot-mini"]').catch(() =
 check('Home shows the auto-trader card (money, today, open trades, what it learned from)', miniText.includes('Auto-trader') && /₹\d{2},\d{2},\d{3}/.test(miniText) && miniText.includes('learned from'), miniText.slice(0, 140));
 await page.click('[data-testid="bot-mini"]');
 await page.waitForSelector('[data-testid="bot-view"]', { timeout: 10000 }).catch(() => {});
-// app v1.23: a fresh auto-trader has proven no kind of trade yet; app v1.24: those kinds trade at the small learning size
+// app v1.23: a fresh auto-trader has proven no kind of trade yet; app v1.26: those kinds get no money (shadow trades)
 const kindsReady = await until(async () => {
   await page.evaluate(() => chrome.runtime.sendMessage({ __swing: true, type: 'bot:run', payload: undefined }));
   return !!(await page.$('[data-testid="bot-kinds"] .kind-row'));
@@ -680,8 +680,8 @@ const kindsReady = await until(async () => {
 const freshBot = await page.evaluate(async () => (await chrome.storage.local.get('bot')).bot);
 const kindsText = ((await page.textContent('[data-testid="bot-kinds"]').catch(() => '')) ?? '').replace(/\s+/g, ' ');
 check(
-  'a fresh auto-trader has proven no kind of trade: all 9 kinds rated (app 1.25: the Opening rush first), none "Proven"; a kind is "Trial" only from its own past test, the others are "Not proven yet · learning size" (app 1.24: their trades risk only 0.2% of the money, at most 2 at once)',
-  kindsReady && (freshBot?.evidence?.list ?? []).length === 9 && freshBot.evidence.list[0].id === 'open-drive' && kindsText.includes('Opening rush (buy at the open)') && (freshBot?.evidence?.list ?? []).every((e) => e.state === 'watch' || (e.state === 'trial' && e.priorCounted)) && (freshBot?.trades ?? []).every((t) => t.state === 'trial' || (t.state === 'watch' && t.riskRupees <= (freshBot.wallet?.startCash ?? 5_000_000) * 0.002 + 50)) && (freshBot?.trades ?? []).filter((t) => t.state === 'watch' && t.status === 'open').length <= 2 && kindsText.includes('Not proven yet · learning size') && kindsText.includes('Day-trade buy signals'),
+  'a fresh auto-trader has proven no kind of trade: all 9 kinds rated (app 1.25: the Opening rush first), none "Proven"; a kind is "Trial" only from its own past test, the others are "Not proven yet · no money" (app 1.26: shadow trades only)',
+  kindsReady && (freshBot?.evidence?.list ?? []).length === 9 && freshBot.evidence.list[0].id === 'open-drive' && kindsText.includes('Opening rush (buy at the open)') && (freshBot?.evidence?.list ?? []).every((e) => e.state === 'watch' || (e.state === 'trial' && e.priorCounted)) && (freshBot?.trades ?? []).every((t) => t.state === 'trial') && kindsText.includes('Not proven yet · no money') && kindsText.includes('Day-trade buy signals'),
   `${(freshBot?.shadow?.trades ?? []).length} shadow, ${(freshBot?.trades ?? []).length} real trades · ${(freshBot?.evidence?.list ?? []).map((e) => `${e.id} ${e.state}`).join(', ')}`,
 );
 await page.screenshot({ animations: 'disabled', path: join(out, 'app-bot-kinds.png') });
@@ -696,7 +696,7 @@ const provenNow = await until(async () => {
   });
   return page.evaluate(async () => ((await chrome.storage.local.get('bot')).bot?.evidence?.list ?? []).filter((e) => e.state === 'proven').length === 7);
 }, 15000);
-check('with a proven record (30 finished trades a kind) seven kinds turn "Proven"; the Intraday BUY stays at the learning size until the scanner’s own record is proven', provenNow);
+check('with a proven record (30 finished trades a kind) seven kinds turn "Proven"; the Intraday BUY gets no money until the scanner’s own record is proven', provenNow);
 const botTraded = await until(async () => {
   await page.evaluate(() => chrome.runtime.sendMessage({ __swing: true, type: 'bot:run', payload: undefined }));
   return (await page.$$('[data-testid="bot-trade"]')).length >= 1;

@@ -72,8 +72,15 @@ const rushTest = (best: ExitStyle) => ({
 });
 
 describe('the Opening rush at 9:16 (app v1.25)', () => {
-  it('buys a stock holding its opening jump at its high — a close safety net, "half and half" until the past test chooses', async () => {
+  it('app v1.26: without a past test it has no money — the trade is followed as a shadow trade', async () => {
     await seed();
+    const b = (await runBot(AT, true))!;
+    expect(b.trades).toHaveLength(0);
+    expect(b.shadow?.trades[0]).toMatchObject({ key: K, playbook: 'open-drive', stop: 100.55 });
+  });
+
+  it('buys a stock holding its opening jump at its high — a close safety net, "half and half" until the past test chooses (learning with money on)', async () => {
+    await seed({ learnWithMoney: true });
     const b = (await runBot(AT, true))!;
     expect(b.trades).toHaveLength(1);
     const t = b.trades[0]!;
@@ -123,7 +130,7 @@ describe('the Opening rush at 9:16 (app v1.25)', () => {
   });
 
   it('looks every 15 seconds in the Opening rush window (once a minute after)', async () => {
-    await seed({ lastDecideAt: AT - 20_000 });
+    await seed({ lastDecideAt: AT - 20_000, learnWithMoney: true });
     await chrome.storage.session.set({ early: early(AT - 2_000) });
     expect((await runBot(AT))!.trades).toHaveLength(1);
   });
@@ -156,7 +163,7 @@ describe('no second try in a stock that lost money today (BAJAJHCARE, 25 Nov)', 
   });
 
   it('a stale shared price no longer blocks a fresh idea: the fresher price is used', async () => {
-    await seed({}, NOW);
+    await seed({ learnWithMoney: true }, NOW);
     // the shared price of K is 5 minutes old; the Intraday scanner read it 5 seconds ago; another stock is fresh
     await chrome.storage.session.set({ quotes: { ...quote(K, 100, NOW - 300_000, { open: 99, high: 100.2, low: 98.8, prevClose: 98.8 }), ...quote(K2, 50, NOW, { open: 50, high: 50.2, low: 49.8, prevClose: 50 }) }, early: null, intraday: intraday(NOW - 5_000) });
     const b = (await runBot(NOW, true))!;

@@ -36,6 +36,13 @@ import { maxOpenFor, maxPositionFor, skipIdea, type ProtectRules } from './prote
  * App v1.25 — the Opening rush (bot/openRush.ts): its trades start at 9:15 (the other kinds still wait
  * until 9:30) and end at 9:35. And no second trade in a stock that already lost money today (on 25 Nov it
  * tried to buy BAJAJHCARE again for six minutes after its safety net was hit).
+ *
+ * App v1.26 — no money for kinds not proven yet (LEARNING_WITH_MONEY = false). From 25 Nov to 10 Dec the
+ * learning-size trades (Intraday scanner BUY, Rising today) lost: 43 of 118 trades won, −₹5,988 on ₹1 lakh.
+ * A test on three years of real 5-minute prices (docs/AUTO_TRADER_RESEARCH.md) found no rule here with an
+ * edge after Upstox's charges — the Opening rush rule itself: −0.01 R a trade before charges. So kinds not
+ * proven yet are followed as shadow trades only (no money, no alerts) until their own record or past test
+ * shows an edge after charges (trial). Trial and proven kinds trade as before.
  */
 
 export const BOT_START = 5_000_000;
@@ -45,6 +52,12 @@ export const MIN_POSITION = 5_000;
 export const RISK_SHARE = { learning: 0.002, trial: 0.0025, proven: 0.005 } as const;
 /** app v1.24: at most this many open trades of kinds not proven yet */
 export const MAX_LEARNING_OPEN = 2;
+/**
+ * app v1.26: kinds not proven yet trade with money (the 1.24 learning size)? By default no: they lost money
+ * live and in the three-year test; they are followed as shadow trades until they show an edge after
+ * charges. `DecideContext.learnWithMoney` (BotState.learnWithMoney) turns the 1.24 learning size back on.
+ */
+export const LEARNING_WITH_MONEY = false;
 /** app v1.24: a trial or proven kind trades against the market's direction at this share of its size */
 export const AGAINST_MARKET_SIZE = 0.5;
 /** all open trades together may lose at most this share of the money at their safety nets */
@@ -162,6 +175,8 @@ export interface DecideContext {
   industryOf?: (key: string) => string | undefined;
   /** ₹ to buy and sell `qty` at `price` with this product (wallet.estimateCharges) */
   charges: (product: 'intraday' | 'delivery', qty: number, price: number) => number;
+  /** app v1.26: kinds not proven yet trade at the 1.24 learning size (default LEARNING_WITH_MONEY = off) */
+  learnWithMoney?: boolean;
 }
 
 export interface Decision {
@@ -331,6 +346,7 @@ export function decide(brain: Brain, ideas: Idea[], book: Book, c: DecideContext
   let free = book.free;
   let openRisk = book.openRisk ?? 0;
   let learningRoom = MAX_LEARNING_OPEN - (book.learningOpen ?? 0);
+  const learnWithMoney = c.learnWithMoney ?? LEARNING_WITH_MONEY;
   const industries: Record<string, number> = { ...(book.industries ?? {}) };
   const skips = { industry: 0, heat: 0, small: 0, charges: 0, edge: 0, learning: 0 };
   const sizeOf = (x: (typeof allowed)[number], room: { free: number; openRisk: number; swingRoom: number }) => {
@@ -360,7 +376,7 @@ export function decide(brain: Brain, ideas: Idea[], book: Book, c: DecideContext
   const decisions: Decision[] = [];
   for (const { x } of ranked) {
     if (decisions.length >= slots) break;
-    if (x.state === 'watch' && learningRoom <= 0) {
+    if (x.state === 'watch' && (!learnWithMoney || learningRoom <= 0)) {
       skips.learning++;
       continue;
     }
@@ -405,7 +421,7 @@ export function decide(brain: Brain, ideas: Idea[], book: Book, c: DecideContext
       counts.skip && `skipped ${plural(counts.skip, 'idea')} (news against it, or the whole market going the other way)`,
       counts.lost && `${plural(counts.lost, 'idea')} in stocks that already lost money today (no second try today)`,
       counts.market && `${plural(counts.market, 'idea')} of kinds not proven yet not taken: ${marketWhy}`,
-      skips.learning && `${plural(skips.learning, 'idea')} of kinds not proven yet: already ${MAX_LEARNING_OPEN} learning trades open`,
+      skips.learning && (learnWithMoney ? `${plural(skips.learning, 'idea')} of kinds not proven yet: already ${MAX_LEARNING_OPEN} learning trades open` : `${plural(skips.learning, 'idea')} of kinds not proven yet (followed as shadow trades, no money, until a kind shows an edge after charges)`),
       skips.charges && `${plural(skips.charges, 'idea')}: charges would be more than half the risk at this size`,
       skips.edge && `${plural(skips.edge, 'idea')} worth less than ${rText(MIN_EDGE_R)} after charges`,
       skips.heat && `${plural(skips.heat, 'idea')}: its open trades already risk ${pctText(MAX_OPEN_RISK)} of the money`,

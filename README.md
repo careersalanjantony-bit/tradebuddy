@@ -40,6 +40,23 @@ repository; `npm run apk` (`scripts/build-apk.mjs`) expects it cloned next to th
 on Windows, macOS and Linux (it finds the Android SDK through `ANDROID_HOME`, and builds with JDK 21 — `JAVA_HOME`, or the JDK that
 comes with Android Studio). On Windows build in a short folder path outside OneDrive (for example `%TEMP%\tb-build`).
 
+## New in 1.26.0 (auto-trader: no money without proof; real stop-loss fills)
+
+The owner asked for a rewrite with the most advanced prediction model, to make money. First the facts: three
+years of real 5-minute prices (500 stocks, Jan 2024 – Dec 2026) and a gradient-boosted model judged only on months
+it never saw, after Upstox's charges — [docs/AUTO_TRADER_RESEARCH.md](docs/AUTO_TRADER_RESEARCH.md), scripts in
+[`research/`](research/). No rule or model there makes money reliably after charges; the 1.25 Opening rush rule
+is −0.01 R a trade before charges. So this release stops the losses instead of adding a new guess:
+
+- **No money for kinds not proven yet** (`src/bot/policy.ts` `LEARNING_WITH_MONEY`): the 1.24 learning-size trades
+  lost (25 Nov – 10 Dec: 43 of 118 trades won, −₹5,988 on ₹1 lakh). They are now shadow trades (no money, no alerts)
+  until their own record or past test shows an edge after charges. Trial and proven kinds trade as before.
+  `BotState.learnWithMoney` switches the 1.24 learning size back on.
+- **Stop-losses and targets fill like orders waiting at the exchange** (`src/wallet/wallet.ts` `restingExitPrice`):
+  at the stop or target price (or at the opening price after a gap), not at the next price the app happened to see
+  (NPST, 9 Dec: stop ₹1,866, sold at ₹1,861 → −1.5 R instead of −1 R). For the auto-trader and the practice wallet.
+- The auto-trader may trade little or not at all until a kind proves itself. Pretend money only.
+
 ## New in 1.25.0 (auto-trader: Opening rush)
 
 The owner asked for a faster auto-trader: buy when the market opens, sell fast. Until now it waited until

@@ -44,9 +44,18 @@ beforeEach(async () => {
 /** a kind of trade whose newest 20 trades lost: paused */
 const losingRecord = (id: 'day-buy' = 'day-buy') => ({ [id]: Array.from({ length: 20 }, (_, i) => ({ at: i, grossR: -0.5, netR: -0.6 })) });
 
-describe('a kind of trade that has not proven itself: the learning size (app v1.24)', () => {
-  it('opens with a little money, alerts, a new version — and its result becomes evidence', async () => {
+describe('a kind of trade that has not proven itself (app v1.26: no money by default; v1.24: the learning size)', () => {
+  it('app v1.26: no money by default — a shadow trade builds its record, and it says why', async () => {
     await seed();
+    const b = (await runBot(NOW, true))!;
+    expect(b.trades).toHaveLength(0);
+    expect(b.shadow?.trades.map((t) => [t.key, t.playbook, t.status])).toEqual([[K, 'day-buy', 'open']]);
+    expect(b.note).toMatch(/1 idea of kinds not proven yet \(followed as shadow trades, no money, until a kind shows an edge after charges\)/);
+    expect(b.evidence?.list.find((e) => e.id === 'day-buy')?.why).toMatch(/shadow trades \(no money\)/);
+  });
+
+  it('with learning with money on (the 1.24 rule): opens with a little money, alerts, a new version — and its result becomes evidence', async () => {
+    await seed({ learnWithMoney: true });
     const b = (await runBot(NOW, true))!;
     expect(b.trades).toHaveLength(1);
     const t = b.trades[0]!;
@@ -229,15 +238,20 @@ describe('the Intraday scanner’s BUY as a new source', () => {
   });
   const proven: RecordDay[] = [{ date: '2026-11-20', items: Array.from({ length: 22 }, (_, i) => ({ key: `K${i}`, symbol: `S${i}`, side: 'buy' as const, at: i, entry: 100, exit: 101, outcome: 'target' as const, t1Hit: false, qty: 10, pnl: 9 })) }];
 
-  it('the learning size only until the scanner’s own record is proven, whatever its other results (app v1.24)', async () => {
+  it('no money until the scanner’s own record is proven, whatever its other results (app v1.26; the learning size when that is on)', async () => {
     await seed({ samples: provenRecord('intraday-buy') });
     await chrome.storage.session.set({ daySignals: null, intraday: intraday() });
     const b = (await runBot(NOW, true))!;
-    expect(b.trades[0]).toMatchObject({ playbook: 'intraday-buy', strategy: 'breakout', state: 'watch' });
-    expect(b.trades[0]!.riskRupees).toBeLessThanOrEqual(1_000_000 * 0.002 + 50);
+    expect(b.trades).toHaveLength(0);
+    expect(b.shadow?.trades[0]).toMatchObject({ playbook: 'intraday-buy', strategy: 'breakout' });
     const e = b.evidence?.list.find((x) => x.id === 'intraday-buy');
     expect(e?.state).toBe('watch');
-    expect(e?.why).toMatch(/own record is not proven yet .*learning size/);
+    expect(e?.why).toMatch(/own record is not proven yet .*shadow trades only \(no money\)/);
+    // with learning with money on: the 1.24 learning size
+    await seed({ samples: provenRecord('intraday-buy'), learnWithMoney: true });
+    const l = (await runBot(NOW, true))!;
+    expect(l.trades[0]).toMatchObject({ playbook: 'intraday-buy', strategy: 'breakout', state: 'watch' });
+    expect(l.trades[0]!.riskRupees).toBeLessThanOrEqual(1_000_000 * 0.002 + 50);
   });
 
   it('with money once the record is proven and its results allow; never chased', async () => {
