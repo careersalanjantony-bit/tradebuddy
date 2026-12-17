@@ -221,6 +221,22 @@ export interface WalletQuote {
   ltp: number;
   prevClose: number | null;
   fetchedAt: number;
+  /** today's opening price, when known (app v1.26: a waiting stop-loss or target fills there after a gap) */
+  open?: number | null;
+}
+
+/**
+ * App v1.26 — the price at which an automatic stop-loss or target sells, like an order WAITING at the
+ * exchange (Upstox SL-M / limit), not at the price the app happened to see next. The checker sees prices
+ * every few seconds to a minute; by then a falling price may be far below the stop (NPST on 9 Dec 2026:
+ * stop ₹1,866, sold at ₹1,861 → −1.5 R instead of −1 R). A waiting order sells at its own price, or at
+ * today's opening price when the stock opened beyond it (a gap: shares kept overnight, `heldOvernight`).
+ * Slippage is added by the order itself. `side` +1 = sells shares (a buy's exit), −1 = buys back a short.
+ */
+export function restingExitPrice(side: 1 | -1, level: number, ltp: number, open: number | null | undefined, heldOvernight: boolean, kind: 'stop' | 'target'): number {
+  if (!(level > 0)) return ltp;
+  const gapped = heldOvernight && open != null && open > 0 && (kind === 'stop' ? (side > 0 ? open <= level : open >= level) : side > 0 ? open >= level : open <= level);
+  return gapped ? open! : level;
 }
 
 export interface MarketCtx {
@@ -841,7 +857,10 @@ export function processWallet(w: WalletState, quotes: Record<string, WalletQuote
       } else reason = 'target';
     }
     if (!reason) continue;
-    const r = coverShort(wallet, p.key, q.ltp, ctx, reason, qty);
+    // app v1.26: a waiting buy-back order fills at its own price (sell-first trades are opened in the session)
+    const level = reason === 'stop' ? p.stop : reason === 't1' ? p.t1 : reason === 'target' ? (p.t2 !== null && q.ltp <= p.t2 ? p.t2 : p.t1) : null;
+    const px = level != null ? restingExitPrice(-1, level, q.ltp, q.open, false, reason === 'stop' ? 'stop' : 'target') : q.ltp;
+    const r = coverShort(wallet, p.key, px, ctx, reason, qty);
     wallet = r.wallet;
     if (!r.fill) continue;
     const why =
@@ -912,7 +931,10 @@ export function processWallet(w: WalletState, quotes: Record<string, WalletQuote
       else if (h.sellByClose && ctx.t >= DAY_EXIT_T) reason = 'day-end';
     }
     if (!reason) continue;
-    const r = sellFromBackground(wallet, h.key, q.ltp, ctx, reason, product);
+    // app v1.26: a waiting stop-loss / target order sells at its own price (or at a gap's opening price)
+    const overnight = h.lots.every((x) => x.date < ctx.today);
+    const px = reason === 'stop' ? restingExitPrice(1, h.stop!, q.ltp, q.open, overnight, 'stop') : reason === 'target' ? restingExitPrice(1, h.target!, q.ltp, q.open, overnight, 'target') : q.ltp;
+    const r = sellFromBackground(wallet, h.key, px, ctx, reason, product);
     wallet = r.wallet;
     if (r.fill) events.push({ fill: r.fill, why: exitWhy(reason, false) });
   }

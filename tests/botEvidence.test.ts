@@ -16,12 +16,12 @@ describe('auto-trader evidence: the worked examples of docs/AUTO_TRADER_PLAN.md'
     expect(e.priorCounted).toBe(true);
     expect(e.why).toMatch(/Trial \(small size\)/);
   });
-  it('past test only at +0.15 R: safe estimate −0.046 → watch (app v1.24: the small learning size)', () => {
+  it('past test only at +0.15 R: safe estimate −0.046 → watch (app v1.26: shadow trades, no money)', () => {
     const e = evaluate('day-buy', [], prior(30, 0.15));
     expect(e.safeR).toBeCloseTo(-0.046, 3);
     expect(e.state).toBe('watch');
-    expect(e.why).toMatch(/It trades at the small learning size until it reaches \+0\.00 R with 10 trades/);
-    expect(evaluate('day-buy', [], null).why).toMatch(/^No results yet: it trades at the small learning size/);
+    expect(e.why).toMatch(/Followed as shadow trades \(no money\) until it reaches \+0\.00 R with 10 trades/);
+    expect(evaluate('day-buy', [], null).why).toMatch(/^No results yet: followed as shadow trades \(no money\)/);
   });
   it('30 live trades averaging +0.30 R with a spread of about 1 R → proven', () => {
     const e = evaluate('rise-strong', around(30, 0.3, 1), null);
